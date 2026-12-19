@@ -18,3 +18,6 @@ Spotify 앱을 수정하지 않으며, Spotify 개발자 등록도 필요 없습
 ## 빌드
 GitHub에 올리면 Actions가 자동으로 APK를 만들어 Releases에 올립니다.
 로컬에서는 Android Studio로 열어 실행하면 됩니다.
+
+## 폰트
+Pretendard (SIL Open Font License 1.1) — https://github.com/orioncactus/pretendard

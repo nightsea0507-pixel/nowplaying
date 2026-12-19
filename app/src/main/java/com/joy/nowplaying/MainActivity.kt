@@ -26,6 +26,7 @@ class MainActivity : ComponentActivity() {
                     startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
                 },
                 onOpenSpotify = { pkg -> openApp(pkg) },
+                onOpenOutput = { openOutputSwitcher() },
             )
         }
     }
@@ -40,6 +41,21 @@ class MainActivity : ComponentActivity() {
     override fun onDestroy() {
         super.onDestroy()
         if (isFinishing) NowPlaying.stop()
+    }
+
+    /** 출력 기기(블루투스 등) 선택 창. 기기마다 지원이 달라 안 되면 볼륨 패널을 연다. */
+    private fun openOutputSwitcher() {
+        try {
+            startActivity(
+                Intent("com.android.settings.panel.action.MEDIA_OUTPUT")
+                    .putExtra("com.android.settings.panel.extra.PACKAGE_NAME", SPOTIFY_PACKAGE),
+            )
+        } catch (e: Exception) {
+            try {
+                startActivity(Intent(Settings.Panel.ACTION_VOLUME))
+            } catch (_: Exception) {
+            }
+        }
     }
 
     private fun openApp(pkg: String?) {

@@ -3,6 +3,8 @@
 package com.joy.nowplaying
 
 import android.graphics.Bitmap
+import android.media.AudioDeviceInfo
+import android.media.AudioManager
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.LinearEasing
@@ -14,6 +16,7 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -36,6 +39,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -48,20 +52,22 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.FastForward
-import androidx.compose.material.icons.rounded.FastRewind
+import androidx.compose.material.icons.rounded.Airplay
+import androidx.compose.material.icons.rounded.FormatListBulleted
 import androidx.compose.material.icons.rounded.FormatQuote
+import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.MusicNote
-import androidx.compose.material.icons.rounded.OpenInNew
-import androidx.compose.material.icons.rounded.Pause
-import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.VolumeMute
+import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -77,32 +83,63 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.palette.graphics.Palette
 import kotlinx.coroutines.delay
 import kotlin.math.abs
 import kotlin.math.min
+import kotlin.math.roundToInt
 
-private val Dim = Color.White.copy(alpha = 0.6f)
+private val Pretendard = FontFamily(
+    Font(R.font.pretendard_regular, FontWeight.Normal),
+    Font(R.font.pretendard_medium, FontWeight.Medium),
+    Font(R.font.pretendard_semibold, FontWeight.SemiBold),
+    Font(R.font.pretendard_bold, FontWeight.Bold),
+)
+
+private val Dim = Color.White.copy(alpha = 0.55f)
+private val Faint = Color.White.copy(alpha = 0.22f)
+private val SidePad = 32.dp
 
 @Composable
-fun NowPlayingApp(hasAccess: Boolean, onGrant: () -> Unit, onOpenSpotify: (String?) -> Unit) {
+fun NowPlayingApp(
+    hasAccess: Boolean,
+    onGrant: () -> Unit,
+    onOpenSpotify: (String?) -> Unit,
+    onOpenOutput: () -> Unit,
+) {
     MaterialTheme(colorScheme = darkColorScheme()) {
-        if (hasAccess) PlayerRoot(onOpenSpotify) else PermissionScreen(onGrant)
+        CompositionLocalProvider(
+            LocalTextStyle provides TextStyle(fontFamily = Pretendard, letterSpacing = (-0.01).em),
+        ) {
+            if (hasAccess) PlayerRoot(onOpenSpotify, onOpenOutput) else PermissionScreen(onGrant)
+        }
     }
 }
 
@@ -111,7 +148,7 @@ private fun PermissionScreen(onGrant: () -> Unit) {
     Box(
         Modifier
             .fillMaxSize()
-            .background(Brush.verticalGradient(listOf(Color(0xFF3A1C2C), Color(0xFF121214)))),
+            .background(Brush.verticalGradient(listOf(Color(0xFF5A4E44), Color(0xFF2A2420)))),
         contentAlignment = Alignment.Center,
     ) {
         Column(Modifier.padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -134,7 +171,7 @@ private fun PermissionScreen(onGrant: () -> Unit) {
 }
 
 @Composable
-private fun PlayerRoot(onOpenSpotify: (String?) -> Unit) {
+private fun PlayerRoot(onOpenSpotify: (String?) -> Unit, onOpenOutput: () -> Unit) {
     val track by NowPlaying.track.collectAsStateWithLifecycle()
     val state by NowPlaying.state.collectAsStateWithLifecycle()
 
@@ -159,8 +196,8 @@ private fun PlayerRoot(onOpenSpotify: (String?) -> Unit) {
     }
 
     val palette = remember(t?.art) { t?.art?.let { paletteOf(it) } }
-    val topTarget = palette?.let { Color(it.getVibrantColor(it.getDominantColor(0xFF2A2A2E.toInt()))) } ?: Color(0xFF2A2A2E)
-    val bottomTarget = palette?.let { Color(it.getDarkMutedColor(it.getDarkVibrantColor(0xFF121214.toInt()))) } ?: Color(0xFF121214)
+    val topTarget = palette?.let { Color(it.getMutedColor(it.getDominantColor(0xFF6E6458.toInt()))) } ?: Color(0xFF6E6458)
+    val bottomTarget = palette?.let { Color(it.getDarkMutedColor(it.getDarkVibrantColor(0xFF2E2822.toInt()))) } ?: Color(0xFF2E2822)
     val top by animateColorAsState(topTarget, tween(900), label = "top")
     val bottom by animateColorAsState(bottomTarget, tween(900), label = "bottom")
 
@@ -177,45 +214,51 @@ private fun PlayerRoot(onOpenSpotify: (String?) -> Unit) {
                 .fillMaxSize()
                 .statusBarsPadding()
                 .navigationBarsPadding()
-                .padding(horizontal = 28.dp),
+                .padding(horizontal = SidePad),
         ) {
             Grabber()
-            if (showLyrics) {
-                Row(Modifier.padding(top = 8.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    SmallArt(t.art)
-                    Spacer(Modifier.width(14.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(t.title, color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, modifier = Modifier.basicMarquee())
-                        Text(t.artist, color = Dim, fontSize = 15.sp, maxLines = 1, modifier = Modifier.basicMarquee())
+
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+                Crossfade(targetState = showLyrics, animationSpec = tween(350), label = "mode") { lyricMode ->
+                    if (lyricMode) {
+                        Column(Modifier.fillMaxSize()) {
+                            LyricsHeader(t, onMore = { onOpenSpotify(t.packageName) })
+                            LyricsView(
+                                result = lyrics,
+                                positionMs = position,
+                                onSeek = { NowPlaying.seekTo(it) },
+                                modifier = Modifier.weight(1f).fillMaxWidth(),
+                            )
+                        }
+                    } else {
+                        Column(Modifier.fillMaxSize()) {
+                            Spacer(Modifier.height(28.dp))
+                            BoxWithConstraints(
+                                Modifier.weight(1f).fillMaxWidth(),
+                                contentAlignment = Alignment.TopCenter,
+                            ) {
+                                val side = min(maxWidth.value, maxHeight.value).dp
+                                AlbumArt(t.art, state.isPlaying, Modifier.size(side))
+                            }
+                            Spacer(Modifier.height(28.dp))
+                            TitleRow(t, onMore = { onOpenSpotify(t.packageName) })
+                            Spacer(Modifier.height(18.dp))
+                        }
                     }
-                }
-                LyricsView(
-                    result = lyrics,
-                    positionMs = position,
-                    onSeek = { NowPlaying.seekTo(it) },
-                    modifier = Modifier.weight(1f).fillMaxWidth(),
-                )
-            } else {
-                BoxWithConstraints(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                    val side = min(maxWidth.value, maxHeight.value).dp
-                    AlbumArt(t.art, state.isPlaying, Modifier.size(side))
-                }
-                Column(Modifier.padding(top = 8.dp, bottom = 10.dp)) {
-                    Text(t.title, color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, modifier = Modifier.basicMarquee())
-                    Text(t.artist, color = Dim, fontSize = 20.sp, maxLines = 1, modifier = Modifier.basicMarquee())
                 }
             }
 
             Scrubber(position, t.durationMs) { NowPlaying.seekTo(it) }
             Controls(state.isPlaying)
-            Row(
-                Modifier.fillMaxWidth().padding(bottom = 12.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                RoundToggle(Icons.Rounded.FormatQuote, active = showLyrics) { showLyrics = !showLyrics }
-                RoundToggle(Icons.Rounded.OpenInNew, active = false) { onOpenSpotify(t.packageName) }
-            }
+            VolumeRow()
+            Spacer(Modifier.height(22.dp))
+            BottomRow(
+                lyricsOn = showLyrics,
+                onLyrics = { showLyrics = !showLyrics },
+                onOutput = onOpenOutput,
+                onQueue = { onOpenSpotify(t.packageName) },
+            )
+            Spacer(Modifier.height(10.dp))
         }
     }
 }
@@ -226,7 +269,7 @@ private fun Background(art: Bitmap?, top: Color, bottom: Color) {
     val rotation by transition.animateFloat(
         initialValue = 0f,
         targetValue = 360f,
-        animationSpec = infiniteRepeatable(tween(90_000, easing = LinearEasing)),
+        animationSpec = infiniteRepeatable(tween(120_000, easing = LinearEasing)),
         label = "rot",
     )
     Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(top, bottom))))
@@ -239,46 +282,50 @@ private fun Background(art: Bitmap?, top: Color, bottom: Color) {
                 modifier = Modifier
                     .fillMaxSize()
                     .graphicsLayer {
-                        scaleX = 2.4f
-                        scaleY = 2.4f
+                        scaleX = 2.6f
+                        scaleY = 2.6f
                         rotationZ = rotation
                     }
-                    .blur(100.dp, BlurredEdgeTreatment.Unbounded)
-                    .alpha(0.75f),
+                    .blur(120.dp, BlurredEdgeTreatment.Unbounded)
+                    .alpha(0.55f),
             )
         }
     }
     Box(
         Modifier
             .fillMaxSize()
-            .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.10f), Color.Black.copy(alpha = 0.45f)))),
+            .background(
+                Brush.verticalGradient(
+                    listOf(Color.Black.copy(alpha = 0.05f), Color.Black.copy(alpha = 0.12f), Color.Black.copy(alpha = 0.38f)),
+                ),
+            ),
     )
 }
 
 @Composable
 private fun Grabber() {
-    Box(Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 6.dp), contentAlignment = Alignment.Center) {
-        Box(Modifier.width(40.dp).height(5.dp).clip(RoundedCornerShape(50)).background(Color.White.copy(alpha = 0.35f)))
+    Box(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 4.dp), contentAlignment = Alignment.Center) {
+        Box(Modifier.width(36.dp).height(5.dp).clip(RoundedCornerShape(50)).background(Color.White.copy(alpha = 0.3f)))
     }
 }
 
 @Composable
 private fun AlbumArt(art: Bitmap?, playing: Boolean, modifier: Modifier) {
-    // Apple Music처럼 일시정지하면 앨범아트가 살짝 작아진다
+    // 일시정지하면 앨범아트가 작아지고, 재생하면 통통 튀며 커진다
     val scale by animateFloatAsState(
-        targetValue = if (playing) 1f else 0.8f,
+        targetValue = if (playing) 1f else 0.78f,
         animationSpec = spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessLow),
         label = "artScale",
     )
-    val elevation by animateDpAsState(if (playing) 30.dp else 10.dp, label = "artShadow")
-    val shape = RoundedCornerShape(14.dp)
+    val elevation by animateDpAsState(if (playing) 28.dp else 8.dp, label = "artShadow")
+    val shape = RoundedCornerShape(10.dp)
     Box(
         modifier
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
             }
-            .shadow(elevation, shape)
+            .shadow(elevation, shape, ambientColor = Color.Black, spotColor = Color.Black)
             .clip(shape)
             .background(Color.White.copy(alpha = 0.12f)),
         contentAlignment = Alignment.Center,
@@ -294,16 +341,119 @@ private fun AlbumArt(art: Bitmap?, playing: Boolean, modifier: Modifier) {
 }
 
 @Composable
-private fun SmallArt(art: Bitmap?) {
-    val shape = RoundedCornerShape(8.dp)
+private fun TitleRow(t: TrackInfo, onMore: () -> Unit) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(
+                t.title, color = Color.White, fontSize = 21.sp, fontWeight = FontWeight.SemiBold,
+                maxLines = 1, modifier = Modifier.basicMarquee(),
+            )
+            Text(
+                t.artist, color = Dim, fontSize = 21.sp, fontWeight = FontWeight.Normal,
+                maxLines = 1, modifier = Modifier.basicMarquee(),
+            )
+        }
+        Spacer(Modifier.width(12.dp))
+        MoreButton(32.dp, onMore)
+    }
+}
+
+@Composable
+private fun LyricsHeader(t: TrackInfo, onMore: () -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(top = 22.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        val shape = RoundedCornerShape(6.dp)
+        Box(
+            Modifier.size(62.dp).shadow(10.dp, shape).clip(shape).background(Color.White.copy(alpha = 0.12f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            val art = t.art
+            if (art != null) {
+                Image(art.asImageBitmap(), null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+            } else {
+                Icon(Icons.Rounded.MusicNote, null, tint = Dim)
+            }
+        }
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Text(t.title, color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, modifier = Modifier.basicMarquee())
+            Text(t.artist, color = Dim, fontSize = 19.sp, maxLines = 1, modifier = Modifier.basicMarquee())
+        }
+        Spacer(Modifier.width(12.dp))
+        MoreButton(40.dp, onMore)
+    }
+}
+
+@Composable
+private fun MoreButton(size: Dp, onClick: () -> Unit) {
+    val source = remember { MutableInteractionSource() }
     Box(
-        Modifier.size(56.dp).shadow(8.dp, shape).clip(shape).background(Color.White.copy(alpha = 0.12f)),
+        Modifier
+            .size(size)
+            .clip(CircleShape)
+            .background(Color.White.copy(alpha = 0.16f))
+            .clickable(interactionSource = source, indication = null, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        if (art != null) {
-            Image(art.asImageBitmap(), null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-        } else {
-            Icon(Icons.Rounded.MusicNote, null, tint = Dim)
+        Icon(Icons.Rounded.MoreHoriz, null, tint = Color.White, modifier = Modifier.size(size * 0.62f))
+    }
+}
+
+/** Apple Music식 얇은 막대 슬라이더 (재생바·볼륨 공용) */
+@Composable
+private fun ThinBar(
+    fraction: Float,
+    dragging: Boolean,
+    knob: Dp,
+    onDragStart: (Float) -> Unit,
+    onDrag: (Float) -> Unit,
+    onDragEnd: () -> Unit,
+    onTap: (Float) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var widthPx by remember { mutableFloatStateOf(1f) }
+    val barHeight by animateDpAsState(if (dragging) 10.dp else 5.dp, label = "bar")
+    val density = LocalDensity.current
+    Box(
+        modifier
+            .height(32.dp)
+            .onSizeChanged { widthPx = it.width.toFloat().coerceAtLeast(1f) }
+            .pointerInput(Unit) {
+                detectHorizontalDragGestures(
+                    onDragStart = { o -> onDragStart((o.x / widthPx).coerceIn(0f, 1f)) },
+                    onDragEnd = { onDragEnd() },
+                    onDragCancel = { onDragEnd() },
+                    onHorizontalDrag = { change, _ -> onDrag((change.position.x / widthPx).coerceIn(0f, 1f)) },
+                )
+            }
+            .pointerInput(Unit) {
+                detectTapGestures { o -> onTap((o.x / widthPx).coerceIn(0f, 1f)) }
+            },
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(barHeight)
+                .clip(RoundedCornerShape(50))
+                .background(Faint),
+        ) {
+            Box(
+                Modifier
+                    .fillMaxHeight()
+                    .fillMaxWidth(fraction)
+                    .background(Color.White.copy(alpha = if (dragging) 0.95f else 0.6f)),
+            )
+        }
+        if (knob > 0.dp) {
+            val x = with(density) { (widthPx * fraction).toDp() } - knob / 2
+            Box(
+                Modifier
+                    .offset(x = x.coerceAtLeast(0.dp))
+                    .size(knob)
+                    .shadow(if (knob > 12.dp) 4.dp else 0.dp, CircleShape)
+                    .clip(CircleShape)
+                    .background(Color.White),
+            )
         }
     }
 }
@@ -312,85 +462,58 @@ private fun SmallArt(art: Bitmap?) {
 private fun Scrubber(positionMs: Long, durationMs: Long, onSeek: (Long) -> Unit) {
     var dragging by remember { mutableStateOf(false) }
     var dragFraction by remember { mutableFloatStateOf(0f) }
-    var widthPx by remember { mutableFloatStateOf(1f) }
-    val liveFraction = if (durationMs > 0) (positionMs.toFloat() / durationMs).coerceIn(0f, 1f) else 0f
-    val fraction = if (dragging) dragFraction else liveFraction
-    val barHeight by animateDpAsState(if (dragging) 11.dp else 7.dp, label = "bar")
+    val live = if (durationMs > 0) (positionMs.toFloat() / durationMs).coerceIn(0f, 1f) else 0f
+    val fraction = if (dragging) dragFraction else live
     val shownPos = if (dragging) (dragFraction * durationMs).toLong() else positionMs
 
     Column(Modifier.fillMaxWidth()) {
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .height(30.dp)
-                .onSizeChanged { widthPx = it.width.toFloat().coerceAtLeast(1f) }
-                .pointerInput(durationMs) {
-                    detectHorizontalDragGestures(
-                        onDragStart = { o ->
-                            dragging = true
-                            dragFraction = (o.x / widthPx).coerceIn(0f, 1f)
-                        },
-                        onDragEnd = {
-                            onSeek((dragFraction * durationMs).toLong())
-                            dragging = false
-                        },
-                        onDragCancel = { dragging = false },
-                        onHorizontalDrag = { change, _ ->
-                            dragFraction = (change.position.x / widthPx).coerceIn(0f, 1f)
-                        },
-                    )
-                }
-                .pointerInput(durationMs) {
-                    detectTapGestures { o ->
-                        onSeek(((o.x / widthPx).coerceIn(0f, 1f) * durationMs).toLong())
-                    }
-                },
-            contentAlignment = Alignment.Center,
-        ) {
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .height(barHeight)
-                    .clip(RoundedCornerShape(50))
-                    .background(Color.White.copy(alpha = 0.22f)),
-            ) {
-                Box(
-                    Modifier
-                        .fillMaxHeight()
-                        .fillMaxWidth(fraction)
-                        .background(Color.White.copy(alpha = if (dragging) 1f else 0.75f)),
-                )
-            }
-        }
-        Row(Modifier.fillMaxWidth()) {
-            Text(formatTime(shownPos), color = Dim, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+        ThinBar(
+            fraction = fraction,
+            dragging = dragging,
+            knob = if (dragging) 0.dp else 9.dp,
+            onDragStart = {
+                dragging = true
+                dragFraction = it
+            },
+            onDrag = { dragFraction = it },
+            onDragEnd = {
+                if (dragging) onSeek((dragFraction * durationMs).toLong())
+                dragging = false
+            },
+            onTap = { onSeek((it * durationMs).toLong()) },
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Row(Modifier.fillMaxWidth().offset(y = (-4).dp)) {
+            Text(formatTime(shownPos), color = Dim, fontSize = 13.sp, fontWeight = FontWeight.Medium)
             Spacer(Modifier.weight(1f))
-            Text("-" + formatTime((durationMs - shownPos).coerceAtLeast(0L)), color = Dim, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+            Text("−" + formatTime((durationMs - shownPos).coerceAtLeast(0L)), color = Dim, fontSize = 13.sp, fontWeight = FontWeight.Medium)
         }
     }
 }
+
+private enum class Glyph { Play, Pause, Next, Prev }
 
 @Composable
 private fun Controls(playing: Boolean) {
     Row(
-        Modifier.fillMaxWidth().padding(vertical = 18.dp),
+        Modifier.fillMaxWidth().padding(top = 26.dp, bottom = 30.dp),
         horizontalArrangement = Arrangement.SpaceEvenly,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        PressIcon(Icons.Rounded.FastRewind, 46.dp) { NowPlaying.previous() }
-        PressIcon(if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, 68.dp) { NowPlaying.playPause() }
-        PressIcon(Icons.Rounded.FastForward, 46.dp) { NowPlaying.next() }
+        PressGlyph(Glyph.Prev, 46.dp) { NowPlaying.previous() }
+        PressGlyph(if (playing) Glyph.Pause else Glyph.Play, 50.dp) { NowPlaying.playPause() }
+        PressGlyph(Glyph.Next, 46.dp) { NowPlaying.next() }
     }
 }
 
 @Composable
-private fun PressIcon(icon: ImageVector, size: Dp, onClick: () -> Unit) {
+private fun PressGlyph(glyph: Glyph, size: Dp, onClick: () -> Unit) {
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
-    val scale by animateFloatAsState(if (pressed) 0.82f else 1f, label = "press")
+    val scale by animateFloatAsState(if (pressed) 0.8f else 1f, label = "press")
     Box(
         Modifier
-            .size(size + 24.dp)
+            .size(size + 36.dp)
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
@@ -400,23 +523,163 @@ private fun PressIcon(icon: ImageVector, size: Dp, onClick: () -> Unit) {
             .clickable(interactionSource = source, indication = null, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(icon, null, tint = Color.White, modifier = Modifier.size(size))
+        Canvas(Modifier.size(size)) { drawGlyph(glyph) }
+    }
+}
+
+/** Apple Music처럼 두툼하고 모서리가 둥근 재생 버튼 모양을 직접 그린다 */
+private fun DrawScope.drawGlyph(glyph: Glyph) {
+    val w = size.width
+    val h = size.height
+    val c = Color.White
+    when (glyph) {
+        Glyph.Pause -> {
+            val r = CornerRadius(w * 0.07f)
+            drawRoundRect(c, topLeft = Offset(w * 0.12f, 0f), size = Size(w * 0.29f, h), cornerRadius = r)
+            drawRoundRect(c, topLeft = Offset(w * 0.59f, 0f), size = Size(w * 0.29f, h), cornerRadius = r)
+        }
+        Glyph.Play -> tri(Offset(w * 0.14f, h * 0.04f), Offset(w * 0.96f, h * 0.5f), Offset(w * 0.14f, h * 0.96f), c, w * 0.1f)
+        Glyph.Next -> {
+            tri(Offset(w * 0.03f, h * 0.22f), Offset(w * 0.5f, h * 0.5f), Offset(w * 0.03f, h * 0.78f), c, w * 0.07f)
+            tri(Offset(w * 0.5f, h * 0.22f), Offset(w * 0.97f, h * 0.5f), Offset(w * 0.5f, h * 0.78f), c, w * 0.07f)
+        }
+        Glyph.Prev -> {
+            tri(Offset(w * 0.97f, h * 0.22f), Offset(w * 0.5f, h * 0.5f), Offset(w * 0.97f, h * 0.78f), c, w * 0.07f)
+            tri(Offset(w * 0.5f, h * 0.22f), Offset(w * 0.03f, h * 0.5f), Offset(w * 0.5f, h * 0.78f), c, w * 0.07f)
+        }
+    }
+}
+
+private fun DrawScope.tri(a: Offset, b: Offset, c: Offset, color: Color, round: Float) {
+    val p = Path().apply {
+        moveTo(a.x, a.y)
+        lineTo(b.x, b.y)
+        lineTo(c.x, c.y)
+        close()
+    }
+    drawPath(p, color)
+    drawPath(p, color, style = Stroke(width = round, join = StrokeJoin.Round))
+}
+
+@Composable
+private fun VolumeRow() {
+    val context = LocalContext.current
+    val am = remember { context.getSystemService(AudioManager::class.java) }
+    val max = remember { (am?.getStreamMaxVolume(AudioManager.STREAM_MUSIC) ?: 15).coerceAtLeast(1) }
+    var dragging by remember { mutableStateOf(false) }
+    var level by remember { mutableFloatStateOf(0f) }
+
+    // 하드웨어 볼륨 버튼으로 바꿔도 따라오도록 주기적으로 읽는다
+    LaunchedEffect(am) {
+        while (true) {
+            if (!dragging && am != null) level = am.getStreamVolume(AudioManager.STREAM_MUSIC) / max.toFloat()
+            delay(400)
+        }
+    }
+
+    val apply: (Float) -> Unit = { f ->
+        level = f
+        am?.setStreamVolume(AudioManager.STREAM_MUSIC, (f * max).roundToInt(), 0)
+    }
+
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Icon(Icons.Rounded.VolumeMute, null, tint = Dim, modifier = Modifier.size(20.dp))
+        Spacer(Modifier.width(10.dp))
+        ThinBar(
+            fraction = level,
+            dragging = dragging,
+            knob = 26.dp,
+            onDragStart = {
+                dragging = true
+                apply(it)
+            },
+            onDrag = { apply(it) },
+            onDragEnd = { dragging = false },
+            onTap = { apply(it) },
+            modifier = Modifier.weight(1f),
+        )
+        Spacer(Modifier.width(10.dp))
+        Icon(Icons.Rounded.VolumeUp, null, tint = Dim, modifier = Modifier.size(22.dp))
     }
 }
 
 @Composable
-private fun RoundToggle(icon: ImageVector, active: Boolean, onClick: () -> Unit) {
-    val source = remember { MutableInteractionSource() }
-    Box(
-        Modifier
-            .size(40.dp)
-            .clip(CircleShape)
-            .background(if (active) Color.White.copy(alpha = 0.85f) else Color.Transparent)
-            .clickable(interactionSource = source, indication = null, onClick = onClick),
-        contentAlignment = Alignment.Center,
+private fun BottomRow(lyricsOn: Boolean, onLyrics: () -> Unit, onOutput: () -> Unit, onQueue: () -> Unit) {
+    val outputName = rememberOutputName()
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.Top,
     ) {
-        Icon(icon, null, tint = if (active) Color.Black.copy(alpha = 0.7f) else Dim, modifier = Modifier.size(24.dp))
+        val lyricSource = remember { MutableInteractionSource() }
+        Box(
+            Modifier
+                .size(44.dp)
+                .clip(RoundedCornerShape(11.dp))
+                .background(if (lyricsOn) Color.White.copy(alpha = 0.55f) else Color.Transparent)
+                .clickable(interactionSource = lyricSource, indication = null, onClick = onLyrics),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                Icons.Rounded.FormatQuote, null,
+                tint = if (lyricsOn) Color.Black.copy(alpha = 0.55f) else Dim,
+                modifier = Modifier.size(28.dp),
+            )
+        }
+
+        val outSource = remember { MutableInteractionSource() }
+        Column(
+            Modifier.clickable(interactionSource = outSource, indication = null, onClick = onOutput),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
+                Icon(Icons.Rounded.Airplay, null, tint = Dim, modifier = Modifier.size(28.dp))
+            }
+            if (outputName.isNotBlank()) {
+                Text(outputName, color = Dim, fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+            }
+        }
+
+        val queueSource = remember { MutableInteractionSource() }
+        Box(
+            Modifier
+                .size(44.dp)
+                .clickable(interactionSource = queueSource, indication = null, onClick = onQueue),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(Icons.Rounded.FormatListBulleted, null, tint = Dim, modifier = Modifier.size(28.dp))
+        }
     }
+}
+
+@Composable
+private fun rememberOutputName(): String {
+    val context = LocalContext.current
+    val am = remember { context.getSystemService(AudioManager::class.java) }
+    var name by remember { mutableStateOf("") }
+    LaunchedEffect(am) {
+        while (true) {
+            name = am?.let { outputName(it) } ?: ""
+            delay(2000)
+        }
+    }
+    return name
+}
+
+private val externalOutputs = setOf(
+    AudioDeviceInfo.TYPE_BLUETOOTH_A2DP,
+    AudioDeviceInfo.TYPE_BLE_HEADSET,
+    AudioDeviceInfo.TYPE_BLE_SPEAKER,
+    AudioDeviceInfo.TYPE_WIRED_HEADPHONES,
+    AudioDeviceInfo.TYPE_WIRED_HEADSET,
+    AudioDeviceInfo.TYPE_USB_HEADSET,
+)
+
+private fun outputName(am: AudioManager): String = try {
+    val dev = am.getDevices(AudioManager.GET_DEVICES_OUTPUTS).firstOrNull { it.type in externalOutputs }
+    dev?.productName?.toString()?.takeIf { it.isNotBlank() } ?: "이 휴대전화"
+} catch (e: Exception) {
+    ""
 }
 
 @Composable
@@ -425,14 +688,17 @@ private fun LyricsView(result: LyricsResult, positionMs: Long, onSeek: (Long) ->
         when (result) {
             is LyricsResult.Synced -> SyncedLyrics(result.lines, positionMs, onSeek)
             is LyricsResult.Plain -> Column(
-                Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = 24.dp),
+                Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = 28.dp),
             ) {
+                Text(
+                    result.text, color = Color.White.copy(alpha = 0.85f), fontSize = 30.sp,
+                    fontWeight = FontWeight.Bold, lineHeight = 40.sp, letterSpacing = (-0.02).em,
+                )
+                Spacer(Modifier.height(16.dp))
                 Text("싱크 정보가 없는 가사예요", color = Dim, fontSize = 13.sp)
-                Spacer(Modifier.height(12.dp))
-                Text(result.text, color = Color.White.copy(alpha = 0.85f), fontSize = 24.sp, fontWeight = FontWeight.Bold, lineHeight = 34.sp)
             }
             LyricsResult.Loading -> CenterNote("가사 불러오는 중…")
-            LyricsResult.Instrumental -> CenterNote("연주곡이에요 ♪")
+            LyricsResult.Instrumental -> CenterNote("연주곡이에요")
             LyricsResult.NotFound -> CenterNote("이 곡의 가사를 찾지 못했어요")
             LyricsResult.Offline -> CenterNote("인터넷 연결을 확인해 주세요")
         }
@@ -461,9 +727,7 @@ private fun SyncedLyrics(lines: List<LyricLine>, positionMs: Long, onSeek: (Long
 
     LaunchedEffect(listState) {
         listState.interactionSource.interactions.collect {
-            if (it is DragInteraction.Start) {
-                browsing = true
-            }
+            if (it is DragInteraction.Start) browsing = true
         }
     }
     // 손으로 넘겨 본 뒤 3초가 지나면 다시 현재 줄로 따라간다
@@ -474,35 +738,37 @@ private fun SyncedLyrics(lines: List<LyricLine>, positionMs: Long, onSeek: (Long
         }
     }
     LaunchedEffect(active, browsing) {
-        if (!browsing && active >= 0) listState.animateScrollToItem(active)
+        if (!browsing) listState.animateScrollToItem(active.coerceAtLeast(0))
     }
 
     LazyColumn(
         state = listState,
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(top = 110.dp, bottom = 420.dp),
+        contentPadding = PaddingValues(top = 52.dp, bottom = 480.dp),
     ) {
         itemsIndexed(lines) { i, line ->
             val isActive = i == active
             val alpha by animateFloatAsState(
                 targetValue = when {
                     isActive -> 1f
-                    browsing -> 0.6f
-                    i < active -> 0.3f
-                    else -> 0.42f
+                    browsing -> 0.55f
+                    i < active -> 0.18f
+                    else -> 0.28f
                 },
-                animationSpec = tween(350),
+                animationSpec = tween(400),
                 label = "lineAlpha",
             )
-            val scale by animateFloatAsState(if (isActive) 1f else 0.95f, tween(350), label = "lineScale")
-            val blurDp = if (isActive || browsing) 0.dp else (min(abs(i - active), 4) * 0.9f).dp
+            val scale by animateFloatAsState(if (isActive) 1f else 0.97f, tween(400), label = "lineScale")
+            val dist = if (active < 0) i + 1 else abs(i - active)
+            val blurDp = if (isActive || browsing) 0.dp else (min(dist, 4) * 1.6f).dp
             val tapSource = remember { MutableInteractionSource() }
             Text(
-                text = line.text.ifBlank { "• • •" },
+                text = line.text.ifBlank { "•••" },
                 color = Color.White.copy(alpha = alpha),
-                fontSize = 30.sp,
-                fontWeight = FontWeight.ExtraBold,
-                lineHeight = 38.sp,
+                fontSize = 34.sp,
+                fontWeight = FontWeight.Bold,
+                lineHeight = 43.sp,
+                letterSpacing = (-0.02).em,
                 modifier = Modifier
                     .fillMaxWidth()
                     .graphicsLayer {
@@ -515,7 +781,7 @@ private fun SyncedLyrics(lines: List<LyricLine>, positionMs: Long, onSeek: (Long
                         browsing = false
                         onSeek(line.timeMs)
                     }
-                    .padding(vertical = 12.dp),
+                    .padding(top = 14.dp, bottom = 22.dp),
             )
         }
     }
