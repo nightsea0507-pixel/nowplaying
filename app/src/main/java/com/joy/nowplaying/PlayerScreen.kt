@@ -8,6 +8,7 @@ import android.media.AudioManager
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
@@ -19,6 +20,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.MarqueeSpacing
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
@@ -82,11 +84,14 @@ import androidx.compose.ui.draw.BlurredEdgeTreatment
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeJoin
@@ -195,9 +200,13 @@ private fun PlayerRoot(onOpenSpotify: (String?) -> Unit, onOpenOutput: () -> Uni
         }
     }
 
+    val seed = t?.let { "${it.title}|${it.artist}" } ?: ""
+    val ambient = remember(seed) { ambientFor(seed) }
     val palette = remember(t?.art) { t?.art?.let { paletteOf(it) } }
-    val topTarget = palette?.let { Color(it.getMutedColor(it.getDominantColor(0xFF6E6458.toInt()))) } ?: Color(0xFF6E6458)
-    val bottomTarget = palette?.let { Color(it.getDarkMutedColor(it.getDarkVibrantColor(0xFF2E2822.toInt()))) } ?: Color(0xFF2E2822)
+    val topTarget = palette?.let { Color(it.getMutedColor(it.getDominantColor(0xFF6E6458.toInt()))) }
+        ?: if (t != null) ambient.bgTop else Color(0xFF6E6458)
+    val bottomTarget = palette?.let { Color(it.getDarkMutedColor(it.getDarkVibrantColor(0xFF2E2822.toInt()))) }
+        ?: if (t != null) ambient.bgBottom else Color(0xFF2E2822)
     val top by animateColorAsState(topTarget, tween(900), label = "top")
     val bottom by animateColorAsState(bottomTarget, tween(900), label = "bottom")
 
@@ -222,7 +231,7 @@ private fun PlayerRoot(onOpenSpotify: (String?) -> Unit, onOpenOutput: () -> Uni
                 Crossfade(targetState = showLyrics, animationSpec = tween(350), label = "mode") { lyricMode ->
                     if (lyricMode) {
                         Column(Modifier.fillMaxSize()) {
-                            LyricsHeader(t, onMore = { onOpenSpotify(t.packageName) })
+                            LyricsHeader(t, seed, onMore = { onOpenSpotify(t.packageName) })
                             LyricsView(
                                 result = lyrics,
                                 positionMs = position,
@@ -238,7 +247,7 @@ private fun PlayerRoot(onOpenSpotify: (String?) -> Unit, onOpenOutput: () -> Uni
                                 contentAlignment = Alignment.TopCenter,
                             ) {
                                 val side = min(maxWidth.value, maxHeight.value).dp
-                                AlbumArt(t.art, state.isPlaying, Modifier.size(side))
+                                AlbumArt(t.art, seed, state.isPlaying, Modifier.size(side))
                             }
                             Spacer(Modifier.height(28.dp))
                             TitleRow(t, onMore = { onOpenSpotify(t.packageName) })
@@ -310,7 +319,7 @@ private fun Grabber() {
 }
 
 @Composable
-private fun AlbumArt(art: Bitmap?, playing: Boolean, modifier: Modifier) {
+private fun AlbumArt(art: Bitmap?, seed: String, playing: Boolean, modifier: Modifier) {
     // 일시정지하면 앨범아트가 작아지고, 재생하면 통통 튀며 커진다
     val scale by animateFloatAsState(
         targetValue = if (playing) 1f else 0.78f,
@@ -335,7 +344,7 @@ private fun AlbumArt(art: Bitmap?, playing: Boolean, modifier: Modifier) {
                 Image(b.asImageBitmap(), null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
             }
         } else {
-            Icon(Icons.Rounded.MusicNote, null, tint = Dim, modifier = Modifier.size(96.dp))
+            GeneratedArt(seed, Modifier.fillMaxSize())
         }
     }
 }
@@ -346,11 +355,11 @@ private fun TitleRow(t: TrackInfo, onMore: () -> Unit) {
         Column(Modifier.weight(1f)) {
             Text(
                 t.title, color = Color.White, fontSize = 21.sp, fontWeight = FontWeight.SemiBold,
-                maxLines = 1, modifier = Modifier.basicMarquee(),
+                maxLines = 1, modifier = Modifier.fillMaxWidth().fadingMarquee(),
             )
             Text(
                 t.artist, color = Dim, fontSize = 21.sp, fontWeight = FontWeight.Normal,
-                maxLines = 1, modifier = Modifier.basicMarquee(),
+                maxLines = 1, modifier = Modifier.fillMaxWidth().fadingMarquee(),
             )
         }
         Spacer(Modifier.width(12.dp))
@@ -359,7 +368,7 @@ private fun TitleRow(t: TrackInfo, onMore: () -> Unit) {
 }
 
 @Composable
-private fun LyricsHeader(t: TrackInfo, onMore: () -> Unit) {
+private fun LyricsHeader(t: TrackInfo, seed: String, onMore: () -> Unit) {
     Row(Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
         val shape = RoundedCornerShape(6.dp)
         Box(
@@ -370,13 +379,13 @@ private fun LyricsHeader(t: TrackInfo, onMore: () -> Unit) {
             if (art != null) {
                 Image(art.asImageBitmap(), null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
             } else {
-                Icon(Icons.Rounded.MusicNote, null, tint = Dim)
+                GeneratedArt(seed, Modifier.fillMaxSize(), showNote = false)
             }
         }
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
-            Text(t.title, color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, modifier = Modifier.basicMarquee())
-            Text(t.artist, color = Dim, fontSize = 19.sp, maxLines = 1, modifier = Modifier.basicMarquee())
+            Text(t.title, color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, modifier = Modifier.fillMaxWidth().fadingMarquee())
+            Text(t.artist, color = Dim, fontSize = 19.sp, maxLines = 1, modifier = Modifier.fillMaxWidth().fadingMarquee())
         }
         Spacer(Modifier.width(12.dp))
         MoreButton(40.dp, onMore)
@@ -607,15 +616,15 @@ private fun VolumeRow() {
 private fun BottomRow(lyricsOn: Boolean, onLyrics: () -> Unit, onOutput: () -> Unit, onQueue: () -> Unit) {
     val outputName = rememberOutputName()
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+        Modifier.fillMaxWidth().padding(horizontal = 46.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.Top,
     ) {
         val lyricSource = remember { MutableInteractionSource() }
         Box(
             Modifier
-                .size(44.dp)
-                .clip(RoundedCornerShape(11.dp))
+                .size(34.dp)
+                .clip(RoundedCornerShape(8.dp))
                 .background(if (lyricsOn) Color.White.copy(alpha = 0.55f) else Color.Transparent)
                 .clickable(interactionSource = lyricSource, indication = null, onClick = onLyrics),
             contentAlignment = Alignment.Center,
@@ -623,7 +632,7 @@ private fun BottomRow(lyricsOn: Boolean, onLyrics: () -> Unit, onOutput: () -> U
             Icon(
                 Icons.Rounded.FormatQuote, null,
                 tint = if (lyricsOn) Color.Black.copy(alpha = 0.55f) else Dim,
-                modifier = Modifier.size(28.dp),
+                modifier = Modifier.size(21.dp),
             )
         }
 
@@ -632,22 +641,22 @@ private fun BottomRow(lyricsOn: Boolean, onLyrics: () -> Unit, onOutput: () -> U
             Modifier.clickable(interactionSource = outSource, indication = null, onClick = onOutput),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
-                Icon(Icons.Rounded.Airplay, null, tint = Dim, modifier = Modifier.size(28.dp))
+            Box(Modifier.size(34.dp), contentAlignment = Alignment.Center) {
+                Icon(Icons.Rounded.Airplay, null, tint = Dim, modifier = Modifier.size(21.dp))
             }
             if (outputName.isNotBlank()) {
-                Text(outputName, color = Dim, fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+                Text(outputName, color = Dim, fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1)
             }
         }
 
         val queueSource = remember { MutableInteractionSource() }
         Box(
             Modifier
-                .size(44.dp)
+                .size(34.dp)
                 .clickable(interactionSource = queueSource, indication = null, onClick = onQueue),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(Icons.Rounded.FormatListBulleted, null, tint = Dim, modifier = Modifier.size(28.dp))
+            Icon(Icons.Rounded.FormatListBulleted, null, tint = Dim, modifier = Modifier.size(21.dp))
         }
     }
 }
@@ -815,4 +824,72 @@ private fun paletteOf(bitmap: Bitmap): Palette? = try {
     Palette.from(soft).maximumColorCount(16).generate()
 } catch (e: Exception) {
     null
+}
+
+/** 긴 제목은 잠시 멈췄다가 흐르고, 오른쪽 끝은 부드럽게 사라지게 */
+private fun Modifier.fadingMarquee(): Modifier = this
+    .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+    .drawWithContent {
+        drawContent()
+        drawRect(
+            brush = Brush.horizontalGradient(0f to Color.Black, 0.92f to Color.Black, 1f to Color.Transparent),
+            blendMode = BlendMode.DstIn,
+        )
+    }
+    .basicMarquee(
+        iterations = Int.MAX_VALUE,
+        repeatDelayMillis = 2500,
+        initialDelayMillis = 2500,
+        spacing = MarqueeSpacing(64.dp),
+    )
+
+private data class Ambient(val a: Color, val b: Color, val c: Color, val glow: Color, val bgTop: Color, val bgBottom: Color)
+
+/** 곡 제목·가수로 항상 같은 색 조합을 만든다 (같은 곡은 늘 같은 커버) */
+private fun ambientFor(seed: String): Ambient {
+    val h = seed.hashCode()
+    val base = ((h ushr 1) % 360).toFloat()
+    val shift = 25f + ((h ushr 9) % 40)
+    fun hsv(hue: Float, sat: Float, v: Float) = Color.hsv(((hue % 360f) + 360f) % 360f, sat, v)
+    return Ambient(
+        a = hsv(base, 0.55f, 0.92f),
+        b = hsv(base + shift, 0.65f, 0.72f),
+        c = hsv(base - shift * 1.5f, 0.55f, 0.42f),
+        glow = hsv(base + shift * 2f, 0.25f, 1f),
+        bgTop = hsv(base, 0.35f, 0.45f),
+        bgBottom = hsv(base - shift, 0.40f, 0.18f),
+    )
+}
+
+/** 앨범아트가 없는 곡(로컬 파일 등)에 보여 줄, 천천히 움직이는 앰비언트 커버 */
+@Composable
+private fun GeneratedArt(seed: String, modifier: Modifier, showNote: Boolean = true) {
+    val p = remember(seed) { ambientFor(seed) }
+    val transition = rememberInfiniteTransition(label = "ambient")
+    val drift by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(16_000, easing = LinearEasing), RepeatMode.Reverse),
+        label = "drift",
+    )
+    Box(modifier.background(p.c), contentAlignment = Alignment.Center) {
+        Canvas(Modifier.fillMaxSize().blur(36.dp, BlurredEdgeTreatment.Rectangle)) {
+            val w = size.width
+            val h = size.height
+            fun blob(color: Color, cx: Float, cy: Float, r: Float) {
+                val center = Offset(cx, cy)
+                drawCircle(Brush.radialGradient(listOf(color, Color.Transparent), center = center, radius = r), radius = r, center = center)
+            }
+            blob(p.a, w * (0.22f + 0.22f * drift), h * 0.28f, w * 0.75f)
+            blob(p.b, w * (0.85f - 0.25f * drift), h * (0.78f - 0.1f * drift), w * 0.7f)
+            blob(p.glow.copy(alpha = 0.55f), w * 0.62f, h * (0.18f + 0.32f * drift), w * 0.38f)
+        }
+        if (showNote) {
+            Icon(
+                Icons.Rounded.MusicNote, null,
+                tint = Color.White.copy(alpha = 0.32f),
+                modifier = Modifier.fillMaxSize(0.3f),
+            )
+        }
+    }
 }
