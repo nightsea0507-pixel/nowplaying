@@ -251,7 +251,7 @@ private fun PlayerRoot(onOpenSpotify: (String?) -> Unit, onOpenOutput: () -> Uni
             Scrubber(position, t.durationMs) { NowPlaying.seekTo(it) }
             Controls(state.isPlaying)
             VolumeRow()
-            Spacer(Modifier.height(22.dp))
+            Spacer(Modifier.height(12.dp))
             BottomRow(
                 lyricsOn = showLyrics,
                 onLyrics = { showLyrics = !showLyrics },
@@ -360,7 +360,7 @@ private fun TitleRow(t: TrackInfo, onMore: () -> Unit) {
 
 @Composable
 private fun LyricsHeader(t: TrackInfo, onMore: () -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(top = 22.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
         val shape = RoundedCornerShape(6.dp)
         Box(
             Modifier.size(62.dp).shadow(10.dp, shape).clip(shape).background(Color.White.copy(alpha = 0.12f)),
@@ -496,13 +496,13 @@ private enum class Glyph { Play, Pause, Next, Prev }
 @Composable
 private fun Controls(playing: Boolean) {
     Row(
-        Modifier.fillMaxWidth().padding(top = 26.dp, bottom = 30.dp),
+        Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 14.dp),
         horizontalArrangement = Arrangement.SpaceEvenly,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        PressGlyph(Glyph.Prev, 46.dp) { NowPlaying.previous() }
-        PressGlyph(if (playing) Glyph.Pause else Glyph.Play, 50.dp) { NowPlaying.playPause() }
-        PressGlyph(Glyph.Next, 46.dp) { NowPlaying.next() }
+        PressGlyph(Glyph.Prev, 32.dp) { NowPlaying.previous() }
+        PressGlyph(if (playing) Glyph.Pause else Glyph.Play, 36.dp) { NowPlaying.playPause() }
+        PressGlyph(Glyph.Next, 32.dp) { NowPlaying.next() }
     }
 }
 
@@ -513,7 +513,7 @@ private fun PressGlyph(glyph: Glyph, size: Dp, onClick: () -> Unit) {
     val scale by animateFloatAsState(if (pressed) 0.8f else 1f, label = "press")
     Box(
         Modifier
-            .size(size + 36.dp)
+            .size(size + 28.dp)
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
@@ -744,7 +744,7 @@ private fun SyncedLyrics(lines: List<LyricLine>, positionMs: Long, onSeek: (Long
     LazyColumn(
         state = listState,
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(top = 52.dp, bottom = 480.dp),
+        contentPadding = PaddingValues(top = 28.dp, bottom = 480.dp),
     ) {
         itemsIndexed(lines) { i, line ->
             val isActive = i == active
