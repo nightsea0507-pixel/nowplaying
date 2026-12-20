@@ -12,8 +12,8 @@ android {
         applicationId = "com.joy.nowplaying"
         minSdk = 31
         targetSdk = 35
-        versionCode = 7
-        versionName = "1.6"
+        versionCode = 8
+        versionName = "1.7"
     }
 
     signingConfigs {
@@ -60,5 +60,6 @@ dependencies {
     implementation("androidx.compose.material:material-icons-extended")
     implementation("androidx.palette:palette-ktx:1.0.0")
     implementation("androidx.documentfile:documentfile:1.0.1")
+    implementation("androidx.browser:browser:1.8.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
 }

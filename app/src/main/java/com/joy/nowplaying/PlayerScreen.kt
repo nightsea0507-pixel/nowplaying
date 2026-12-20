@@ -249,6 +249,7 @@ private fun PlayerRoot(onOpenSpotify: (String?) -> Unit, onOpenOutput: () -> Uni
                                 positionMs = position,
                                 onSeek = { NowPlaying.seekTo(it) },
                                 onOpenSpotify = { onOpenSpotify(t.packageName) },
+                                searchQuery = "${t.artist.substringBefore(",").trim()} ${LyricsRepo.cleanTitle(t.title).ifBlank { t.title }} 가사".trim(),
                                 modifier = Modifier.weight(1f).fillMaxWidth(),
                             )
                         }
@@ -723,6 +724,7 @@ private fun LyricsView(
     positionMs: Long,
     onSeek: (Long) -> Unit,
     onOpenSpotify: () -> Unit,
+    searchQuery: String,
     modifier: Modifier,
 ) {
     Box(modifier) {
@@ -740,14 +742,15 @@ private fun LyricsView(
             }
             LyricsResult.Loading -> CenterNote("가사 불러오는 중…")
             LyricsResult.Instrumental -> CenterNote("연주곡이에요")
-            LyricsResult.NotFound -> NotFoundLyrics(onOpenSpotify)
+            LyricsResult.NotFound -> NotFoundLyrics(onOpenSpotify, searchQuery)
             LyricsResult.Offline -> CenterNote("인터넷 연결을 확인해 주세요")
         }
     }
 }
 
 @Composable
-private fun NotFoundLyrics(onOpenSpotify: () -> Unit) {
+private fun NotFoundLyrics(onOpenSpotify: () -> Unit, searchQuery: String) {
+    val context = androidx.compose.ui.platform.LocalContext.current
     val picker = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.OpenDocumentTree(),
     ) { uri ->
@@ -769,7 +772,9 @@ private fun NotFoundLyrics(onOpenSpotify: () -> Unit) {
             color = Dim, fontSize = 14.sp, textAlign = TextAlign.Center,
         )
         Spacer(Modifier.height(24.dp))
-        PillButton("Spotify에서 가사 보기", filled = true, onClick = onOpenSpotify)
+        PillButton("웹에서 가사 찾기", filled = true) { openLyricsSearch(context, searchQuery) }
+        Spacer(Modifier.height(10.dp))
+        PillButton("Spotify에서 가사 보기", filled = false, onClick = onOpenSpotify)
         Spacer(Modifier.height(10.dp))
         PillButton(if (hasFolder) "가사 폴더 바꾸기" else "내 가사 파일 폴더 지정", filled = false) { picker.launch(null) }
         if (hasFolder) {
@@ -978,6 +983,27 @@ private fun GeneratedArt(seed: String, modifier: Modifier, showNote: Boolean = t
                 tint = Color.White.copy(alpha = 0.32f),
                 modifier = Modifier.fillMaxSize(0.3f),
             )
+        }
+    }
+}
+
+
+/** 앱 위에 뜨는 브라우저 탭으로 가사 검색 결과를 연다. 닫으면 재생 화면으로 바로 돌아온다. */
+private fun openLyricsSearch(context: android.content.Context, query: String) {
+    val uri = android.net.Uri.parse("https://www.google.com/search?q=" + java.net.URLEncoder.encode(query, "UTF-8"))
+    try {
+        androidx.browser.customtabs.CustomTabsIntent.Builder()
+            .setColorScheme(androidx.browser.customtabs.CustomTabsIntent.COLOR_SCHEME_DARK)
+            .setShowTitle(true)
+            .build()
+            .launchUrl(context, uri)
+    } catch (e: Exception) {
+        try {
+            context.startActivity(
+                android.content.Intent(android.content.Intent.ACTION_VIEW, uri)
+                    .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
+            )
+        } catch (_: Exception) {
         }
     }
 }
