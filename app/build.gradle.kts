@@ -12,8 +12,8 @@ android {
         applicationId = "com.joy.nowplaying"
         minSdk = 31
         targetSdk = 35
-        versionCode = 11
-        versionName = "2.0"
+        versionCode = 12
+        versionName = "2.1"
     }
 
     signingConfigs {

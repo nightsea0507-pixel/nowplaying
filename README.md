@@ -1,4 +1,4 @@
-# 지금 재생 중 (NowPlaying)
+# ORSE
 
 Spotify에서 재생 중인 곡을 Apple Music 느낌의 화면으로 보여 주는 개인용 안드로이드 앱입니다.
 

@@ -165,7 +165,7 @@ private fun PermissionScreen(onGrant: () -> Unit) {
             Spacer(Modifier.height(12.dp))
             Text(
                 "Spotify에서 재생 중인 곡 정보를 받아오고 재생을 조작하려면 이 권한이 있어야 해요. " +
-                    "설정 화면에서 '지금 재생 중'을 켜고 돌아오세요. 알림 내용은 읽거나 저장하지 않아요.",
+                    "설정 화면에서 'ORSE'를 켜고 돌아오세요. 알림 내용은 읽거나 저장하지 않아요.",
                 color = Dim, fontSize = 15.sp, textAlign = TextAlign.Center, lineHeight = 22.sp,
             )
             Spacer(Modifier.height(28.dp))
