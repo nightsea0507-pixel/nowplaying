@@ -191,6 +191,7 @@ private fun PlayerRoot(onOpenSpotify: (String?) -> Unit, onOpenOutput: () -> Uni
 
     var mode by rememberSaveable { mutableStateOf(Mode.Player) }
     var showConnect by remember { mutableStateOf(false) }
+    var editor by remember { mutableStateOf<EditorStart?>(null) }
     var lyrics by remember { mutableStateOf<LyricsResult>(LyricsResult.NotFound) }
     val t = track
     val lyricsVersion by LyricsRepo.version.collectAsStateWithLifecycle()
@@ -201,6 +202,17 @@ private fun PlayerRoot(onOpenSpotify: (String?) -> Unit, onOpenOutput: () -> Uni
             lyrics = LyricsResult.Loading
             lyrics = LyricsRepo.fetch(t)
         }
+    }
+
+    val hasUserLyrics = remember(t?.title, t?.artist, lyricsVersion, lyrics) { t != null && UserLyrics.exists(t) }
+    val menuItems: List<Pair<String, () -> Unit>> = if (t == null) emptyList() else buildList {
+        add((if (hasUserLyrics) "내 가사 수정" else "가사 직접 입력") to { editor = EditorStart.Text })
+        if (lyrics is LyricsResult.Synced || lyrics is LyricsResult.Plain) {
+            add("탭으로 싱크 다시 맞추기" to { editor = EditorStart.Sync })
+        }
+        if (hasUserLyrics) add("내가 넣은 가사 지우기" to { UserLyrics.delete(t); LyricsRepo.invalidate() })
+        add("가사 다시 찾기" to { LyricsRepo.invalidate() })
+        add("Spotify에서 열기" to { onOpenSpotify(t.packageName) })
     }
 
     val seed = t?.let { "${it.title}|${it.artist}" } ?: ""
@@ -234,7 +246,7 @@ private fun PlayerRoot(onOpenSpotify: (String?) -> Unit, onOpenOutput: () -> Uni
                 Crossfade(targetState = mode, animationSpec = tween(350), label = "mode") { m ->
                     if (m == Mode.Queue) {
                         Column(Modifier.fillMaxSize()) {
-                            LyricsHeader(t, seed, onMore = { onOpenSpotify(t.packageName) })
+                            LyricsHeader(t, seed, menuItems)
                             QueuePanel(
                                 trackKey = seed,
                                 onConnect = { showConnect = true },
@@ -243,7 +255,7 @@ private fun PlayerRoot(onOpenSpotify: (String?) -> Unit, onOpenOutput: () -> Uni
                         }
                     } else if (m == Mode.Lyrics) {
                         Column(Modifier.fillMaxSize()) {
-                            LyricsHeader(t, seed, onMore = { onOpenSpotify(t.packageName) })
+                            LyricsHeader(t, seed, menuItems)
                             LyricsView(
                                 result = lyrics,
                                 positionMs = position,
@@ -264,7 +276,7 @@ private fun PlayerRoot(onOpenSpotify: (String?) -> Unit, onOpenOutput: () -> Uni
                                 AlbumArt(t.art, seed, state.isPlaying, Modifier.size(side))
                             }
                             Spacer(Modifier.height(28.dp))
-                            TitleRow(t, onMore = { onOpenSpotify(t.packageName) })
+                            TitleRow(t, menuItems)
                             Spacer(Modifier.height(18.dp))
                         }
                     }
@@ -287,6 +299,10 @@ private fun PlayerRoot(onOpenSpotify: (String?) -> Unit, onOpenOutput: () -> Uni
 
         if (showConnect) {
             ConnectScreen(onClose = { showConnect = false }, onOpenUrl = onOpenUrl)
+        }
+        val e = editor
+        if (e != null && t != null) {
+            LyricsEditorScreen(track = t, current = lyrics, start = e, onClose = { editor = null })
         }
     }
 }
@@ -371,7 +387,7 @@ private fun AlbumArt(art: Bitmap?, seed: String, playing: Boolean, modifier: Mod
 }
 
 @Composable
-private fun TitleRow(t: TrackInfo, onMore: () -> Unit) {
+private fun TitleRow(t: TrackInfo, menu: List<Pair<String, () -> Unit>>) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(
@@ -384,12 +400,12 @@ private fun TitleRow(t: TrackInfo, onMore: () -> Unit) {
             )
         }
         Spacer(Modifier.width(12.dp))
-        MoreButton(32.dp, onMore)
+        MoreButton(32.dp, menu)
     }
 }
 
 @Composable
-private fun LyricsHeader(t: TrackInfo, seed: String, onMore: () -> Unit) {
+private fun LyricsHeader(t: TrackInfo, seed: String, menu: List<Pair<String, () -> Unit>>) {
     Row(Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
         val shape = RoundedCornerShape(6.dp)
         Box(
@@ -409,22 +425,41 @@ private fun LyricsHeader(t: TrackInfo, seed: String, onMore: () -> Unit) {
             Text(t.artist, color = Dim, fontSize = 19.sp, maxLines = 1, modifier = Modifier.fillMaxWidth().fadingMarquee())
         }
         Spacer(Modifier.width(12.dp))
-        MoreButton(40.dp, onMore)
+        MoreButton(40.dp, menu)
     }
 }
 
 @Composable
-private fun MoreButton(size: Dp, onClick: () -> Unit) {
+private fun MoreButton(size: Dp, menu: List<Pair<String, () -> Unit>>) {
     val source = remember { MutableInteractionSource() }
-    Box(
-        Modifier
-            .size(size)
-            .clip(CircleShape)
-            .background(Color.White.copy(alpha = 0.16f))
-            .clickable(interactionSource = source, indication = null, onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(Icons.Rounded.MoreHoriz, null, tint = Color.White, modifier = Modifier.size(size * 0.62f))
+    var open by remember { mutableStateOf(false) }
+    Box {
+        Box(
+            Modifier
+                .size(size)
+                .clip(CircleShape)
+                .background(Color.White.copy(alpha = 0.16f))
+                .clickable(interactionSource = source, indication = null) { open = true },
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(Icons.Rounded.MoreHoriz, null, tint = Color.White, modifier = Modifier.size(size * 0.62f))
+        }
+        androidx.compose.material3.DropdownMenu(
+            expanded = open,
+            onDismissRequest = { open = false },
+            shape = RoundedCornerShape(14.dp),
+            containerColor = Color(0xFF2A2A2C),
+        ) {
+            menu.forEach { (label, action) ->
+                androidx.compose.material3.DropdownMenuItem(
+                    text = { Text(label, color = Color.White, fontSize = 16.sp) },
+                    onClick = {
+                        open = false
+                        action()
+                    },
+                )
+            }
+        }
     }
 }
 

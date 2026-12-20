@@ -21,6 +21,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         SpotifyAuth.init(this)
         LocalLyrics.init(this)
+        UserLyrics.init(this)
         handleAuthRedirect(intent)
         enableEdgeToEdge()
         // 가사 보는 동안 화면이 꺼지지 않도록

@@ -49,6 +49,11 @@ object LyricsRepo {
         val key = "${track.artist}|${track.title}"
         synchronized(cache) { cache[key] }?.let { return@withContext it }
 
+        UserLyrics.load(track)?.let {
+            synchronized(cache) { cache[key] = it }
+            return@withContext it
+        }
+
         LocalLyrics.find(track)?.let {
             synchronized(cache) { cache[key] = it }
             return@withContext it
@@ -66,11 +71,11 @@ object LyricsRepo {
     private suspend fun search(track: TrackInfo): LyricsResult {
         val durSec = track.durationMs / 1000.0
 
-        exact(track.title, track.artist, track.album, durSec)
-            ?.let { if (it is LyricsResult.Synced || it is LyricsResult.Instrumental) return it }
 
         val candidates = LinkedHashSet<Pair<String, String>>()
+        val aliases = HashSet<String>()
         fun addVariants(title: String, artist: String) {
+            aliases.addAll(artistAliases(artist))
             val titles = LinkedHashSet<String>()
             titles.add(title.trim())
             titles.add(cleanTitle(title))
@@ -100,6 +105,10 @@ object LyricsRepo {
             }
         }
 
+        exact(title, artist, track.album, durSec)
+            ?.let { if (it is LyricsResult.Synced || it is LyricsResult.Instrumental) return it }
+
+        currentAliases = aliases
         var plain: LyricsResult? = null
         val list = candidates.toList().take(MAX_CANDIDATES)
         for ((t, a) in list) {
@@ -150,6 +159,28 @@ object LyricsRepo {
      * 길이가 4초 넘게 다르면 다른 버전(리믹스, 라이브, 동명이곡)으로 보고 버린다.
      * strict면 길이 정보가 없는 결과도 버린다.
      */
+    /** 지금 찾는 곡의 가수 이름들 (한글·영문·괄호 속 표기, 공백·기호 제거) */
+    @Volatile private var currentAliases: Set<String> = emptySet()
+
+    private fun artistAliases(artist: String): Set<String> {
+        val out = HashSet<String>()
+        for (part in artist.split(",", "&", " x ", " X ", "、", ";", " feat", " Feat", " with ")) {
+            val p = part.trim()
+            out.add(LocalLyrics.normalize(p.substringBefore("(")))
+            Regex("""\(([^)]+)\)""").findAll(p).forEach { out.add(LocalLyrics.normalize(it.groupValues[1])) }
+        }
+        return out.filter { it.length >= 2 }.toSet()
+    }
+
+    /** 검색 결과의 가수가 지금 곡의 가수와 같은지. 가수를 모르면 통과. */
+    private fun artistMatches(o: JSONObject): Boolean {
+        val known = currentAliases
+        if (known.isEmpty()) return true
+        val got = LocalLyrics.normalize(o.optString("artistName"))
+        if (got.isEmpty()) return false
+        return known.any { got.contains(it) || (got.length >= 2 && it.contains(got)) }
+    }
+
     private fun pickBest(arr: JSONArray, durSec: Double, strict: Boolean): LyricsResult? {
         var bestSynced: Pair<Double, JSONObject>? = null
         var bestPlain: Pair<Double, JSONObject>? = null
@@ -160,6 +191,7 @@ object LyricsRepo {
             if (strict && !known) continue
             val diff = if (known) abs(d - durSec) else TOLERANCE_SEC
             if (diff > TOLERANCE_SEC) continue
+            if (!artistMatches(o)) continue
             if (o.optBoolean("instrumental", false)) return LyricsResult.Instrumental
             val hasSynced = !str(o, "syncedLyrics").isNullOrBlank()
             val hasPlain = !str(o, "plainLyrics").isNullOrBlank()
