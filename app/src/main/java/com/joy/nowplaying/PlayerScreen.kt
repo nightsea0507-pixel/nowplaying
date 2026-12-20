@@ -138,12 +138,13 @@ fun NowPlayingApp(
     onGrant: () -> Unit,
     onOpenSpotify: (String?) -> Unit,
     onOpenOutput: () -> Unit,
+    onOpenUrl: (String) -> Unit,
 ) {
     MaterialTheme(colorScheme = darkColorScheme()) {
         CompositionLocalProvider(
             LocalTextStyle provides TextStyle(fontFamily = Pretendard, letterSpacing = (-0.01).em),
         ) {
-            if (hasAccess) PlayerRoot(onOpenSpotify, onOpenOutput) else PermissionScreen(onGrant)
+            if (hasAccess) PlayerRoot(onOpenSpotify, onOpenOutput, onOpenUrl) else PermissionScreen(onGrant)
         }
     }
 }
@@ -176,7 +177,7 @@ private fun PermissionScreen(onGrant: () -> Unit) {
 }
 
 @Composable
-private fun PlayerRoot(onOpenSpotify: (String?) -> Unit, onOpenOutput: () -> Unit) {
+private fun PlayerRoot(onOpenSpotify: (String?) -> Unit, onOpenOutput: () -> Unit, onOpenUrl: (String) -> Unit) {
     val track by NowPlaying.track.collectAsStateWithLifecycle()
     val state by NowPlaying.state.collectAsStateWithLifecycle()
 
@@ -188,7 +189,8 @@ private fun PlayerRoot(onOpenSpotify: (String?) -> Unit, onOpenOutput: () -> Uni
         }
     }
 
-    var showLyrics by rememberSaveable { mutableStateOf(false) }
+    var mode by rememberSaveable { mutableStateOf(Mode.Player) }
+    var showConnect by remember { mutableStateOf(false) }
     var lyrics by remember { mutableStateOf<LyricsResult>(LyricsResult.NotFound) }
     val t = track
     LaunchedEffect(t?.title, t?.artist) {
@@ -228,8 +230,17 @@ private fun PlayerRoot(onOpenSpotify: (String?) -> Unit, onOpenOutput: () -> Uni
             Grabber()
 
             Box(Modifier.weight(1f).fillMaxWidth()) {
-                Crossfade(targetState = showLyrics, animationSpec = tween(350), label = "mode") { lyricMode ->
-                    if (lyricMode) {
+                Crossfade(targetState = mode, animationSpec = tween(350), label = "mode") { m ->
+                    if (m == Mode.Queue) {
+                        Column(Modifier.fillMaxSize()) {
+                            LyricsHeader(t, seed, onMore = { onOpenSpotify(t.packageName) })
+                            QueuePanel(
+                                trackKey = seed,
+                                onConnect = { showConnect = true },
+                                modifier = Modifier.weight(1f).fillMaxWidth(),
+                            )
+                        }
+                    } else if (m == Mode.Lyrics) {
                         Column(Modifier.fillMaxSize()) {
                             LyricsHeader(t, seed, onMore = { onOpenSpotify(t.packageName) })
                             LyricsView(
@@ -262,15 +273,22 @@ private fun PlayerRoot(onOpenSpotify: (String?) -> Unit, onOpenOutput: () -> Uni
             VolumeRow()
             Spacer(Modifier.height(12.dp))
             BottomRow(
-                lyricsOn = showLyrics,
-                onLyrics = { showLyrics = !showLyrics },
+                lyricsOn = mode == Mode.Lyrics,
+                queueOn = mode == Mode.Queue,
+                onLyrics = { mode = if (mode == Mode.Lyrics) Mode.Player else Mode.Lyrics },
                 onOutput = onOpenOutput,
-                onQueue = { onOpenSpotify(t.packageName) },
+                onQueue = { mode = if (mode == Mode.Queue) Mode.Player else Mode.Queue },
             )
             Spacer(Modifier.height(10.dp))
         }
+
+        if (showConnect) {
+            ConnectScreen(onClose = { showConnect = false }, onOpenUrl = onOpenUrl)
+        }
     }
 }
+
+private enum class Mode { Player, Lyrics, Queue }
 
 @Composable
 private fun Background(art: Bitmap?, top: Color, bottom: Color) {
@@ -613,7 +631,7 @@ private fun VolumeRow() {
 }
 
 @Composable
-private fun BottomRow(lyricsOn: Boolean, onLyrics: () -> Unit, onOutput: () -> Unit, onQueue: () -> Unit) {
+private fun BottomRow(lyricsOn: Boolean, queueOn: Boolean, onLyrics: () -> Unit, onOutput: () -> Unit, onQueue: () -> Unit) {
     val outputName = rememberOutputName()
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 46.dp),
@@ -653,10 +671,16 @@ private fun BottomRow(lyricsOn: Boolean, onLyrics: () -> Unit, onOutput: () -> U
         Box(
             Modifier
                 .size(34.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .background(if (queueOn) Color.White.copy(alpha = 0.55f) else Color.Transparent)
                 .clickable(interactionSource = queueSource, indication = null, onClick = onQueue),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(Icons.Rounded.FormatListBulleted, null, tint = Dim, modifier = Modifier.size(21.dp))
+            Icon(
+                Icons.Rounded.FormatListBulleted, null,
+                tint = if (queueOn) Color.Black.copy(alpha = 0.55f) else Dim,
+                modifier = Modifier.size(21.dp),
+            )
         }
     }
 }

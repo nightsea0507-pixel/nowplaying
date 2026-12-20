@@ -5,6 +5,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.media.MediaMetadata
 import android.media.session.MediaController
+import android.media.session.MediaSession
 import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
 import android.os.Handler
@@ -24,6 +25,13 @@ data class TrackInfo(
     val packageName: String,
 )
 
+data class SessionQueueItem(
+    val id: Long,
+    val title: String,
+    val subtitle: String,
+    val icon: Bitmap?,
+)
+
 data class PlayState(
     val isPlaying: Boolean,
     val positionMs: Long,
@@ -39,6 +47,10 @@ object NowPlaying {
     private val _state = MutableStateFlow(PlayState(false, 0L, 0L, 0f))
     val state: StateFlow<PlayState> = _state
 
+    private val _queue = MutableStateFlow<List<SessionQueueItem>>(emptyList())
+    /** 음악 앱이 재생 정보에 실어 보낸 대기열 (보내지 않는 앱도 있음) */
+    val queue: StateFlow<List<SessionQueueItem>> = _queue
+
     private var controller: MediaController? = null
     private var manager: MediaSessionManager? = null
     private var component: ComponentName? = null
@@ -47,6 +59,7 @@ object NowPlaying {
     private val callback = object : MediaController.Callback() {
         override fun onMetadataChanged(metadata: MediaMetadata?) = updateMeta(metadata)
         override fun onPlaybackStateChanged(state: PlaybackState?) = updateState(state)
+        override fun onQueueChanged(queue: MutableList<MediaSession.QueueItem>?) = updateQueue(queue)
         override fun onSessionDestroyed() {
             controller?.unregisterCallback(this)
             controller = null
@@ -99,6 +112,7 @@ object NowPlaying {
         chosen?.registerCallback(callback, handler)
         updateMeta(chosen?.metadata)
         updateState(chosen?.playbackState)
+        updateQueue(chosen?.queue)
     }
 
     private fun updateMeta(m: MediaMetadata?) {
@@ -128,6 +142,23 @@ object NowPlaying {
             art = keptArt,
             packageName = c.packageName,
         )
+    }
+
+    private fun updateQueue(q: List<MediaSession.QueueItem>?) {
+        _queue.value = q.orEmpty().map {
+            SessionQueueItem(
+                id = it.queueId,
+                title = it.description.title?.toString() ?: "",
+                subtitle = it.description.subtitle?.toString() ?: "",
+                icon = it.description.iconBitmap,
+            )
+        }
+    }
+
+    fun activeQueueId(): Long = controller?.playbackState?.activeQueueItemId ?: MediaSession.QueueItem.UNKNOWN_ID.toLong()
+
+    fun skipToQueueItem(id: Long) {
+        controller?.transportControls?.skipToQueueItem(id)
     }
 
     private fun updateState(s: PlaybackState?) {
