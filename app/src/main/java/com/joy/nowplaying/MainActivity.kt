@@ -20,6 +20,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         SpotifyAuth.init(this)
+        LocalLyrics.init(this)
         handleAuthRedirect(intent)
         enableEdgeToEdge()
         // 가사 보는 동안 화면이 꺼지지 않도록

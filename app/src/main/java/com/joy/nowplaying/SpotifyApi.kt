@@ -89,6 +89,21 @@ object SpotifyApi {
         return ApiResult.Ok(out)
     }
 
+    /**
+     * 지금 재생 중인 곡의 영어·한국어 표기 제목과 가수.
+     * Spotify는 언어 설정에 따라 같은 곡을 다른 이름으로 주기 때문에 둘 다 받아 둔다.
+     */
+    suspend fun localizedNames(): List<SpTrack> {
+        val out = ArrayList<SpTrack>()
+        for (lang in listOf("en", "ko")) {
+            val r = call("GET", "/me/player/currently-playing", headers = mapOf("Accept-Language" to lang)) { body ->
+                if (body.isBlank()) null else parseTrack(JSONObject(body).optJSONObject("item"))
+            }
+            if (r is ApiResult.Ok) r.value?.let { out.add(it) }
+        }
+        return out
+    }
+
     /** 플레이리스트의 position번째 곡부터 재생 */
     suspend fun playContext(contextUri: String, position: Int): ApiResult<Unit> {
         val body = JSONObject()
@@ -112,6 +127,7 @@ object SpotifyApi {
         method: String,
         path: String,
         body: String? = null,
+        headers: Map<String, String> = emptyMap(),
         parse: (String) -> T,
     ): ApiResult<T> = withContext(Dispatchers.IO) {
         var token = SpotifyAuth.accessToken() ?: return@withContext ApiResult.Error("Spotify 계정을 연결해 주세요.")
@@ -122,6 +138,7 @@ object SpotifyApi {
                 c.connectTimeout = 10_000
                 c.readTimeout = 15_000
                 c.setRequestProperty("Authorization", "Bearer $token")
+                headers.forEach { (k, v) -> c.setRequestProperty(k, v) }
                 if (body != null) {
                     c.doOutput = true
                     c.setRequestProperty("Content-Type", "application/json")

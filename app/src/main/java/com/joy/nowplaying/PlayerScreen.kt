@@ -193,7 +193,8 @@ private fun PlayerRoot(onOpenSpotify: (String?) -> Unit, onOpenOutput: () -> Uni
     var showConnect by remember { mutableStateOf(false) }
     var lyrics by remember { mutableStateOf<LyricsResult>(LyricsResult.NotFound) }
     val t = track
-    LaunchedEffect(t?.title, t?.artist) {
+    val lyricsVersion by LyricsRepo.version.collectAsStateWithLifecycle()
+    LaunchedEffect(t?.title, t?.artist, lyricsVersion) {
         if (t == null || t.title.isBlank()) {
             lyrics = LyricsResult.NotFound
         } else {
@@ -247,6 +248,7 @@ private fun PlayerRoot(onOpenSpotify: (String?) -> Unit, onOpenOutput: () -> Uni
                                 result = lyrics,
                                 positionMs = position,
                                 onSeek = { NowPlaying.seekTo(it) },
+                                onOpenSpotify = { onOpenSpotify(t.packageName) },
                                 modifier = Modifier.weight(1f).fillMaxWidth(),
                             )
                         }
@@ -716,7 +718,13 @@ private fun outputName(am: AudioManager): String = try {
 }
 
 @Composable
-private fun LyricsView(result: LyricsResult, positionMs: Long, onSeek: (Long) -> Unit, modifier: Modifier) {
+private fun LyricsView(
+    result: LyricsResult,
+    positionMs: Long,
+    onSeek: (Long) -> Unit,
+    onOpenSpotify: () -> Unit,
+    modifier: Modifier,
+) {
     Box(modifier) {
         when (result) {
             is LyricsResult.Synced -> SyncedLyrics(result.lines, positionMs, onSeek)
@@ -732,9 +740,65 @@ private fun LyricsView(result: LyricsResult, positionMs: Long, onSeek: (Long) ->
             }
             LyricsResult.Loading -> CenterNote("가사 불러오는 중…")
             LyricsResult.Instrumental -> CenterNote("연주곡이에요")
-            LyricsResult.NotFound -> CenterNote("이 곡의 가사를 찾지 못했어요")
+            LyricsResult.NotFound -> NotFoundLyrics(onOpenSpotify)
             LyricsResult.Offline -> CenterNote("인터넷 연결을 확인해 주세요")
         }
+    }
+}
+
+@Composable
+private fun NotFoundLyrics(onOpenSpotify: () -> Unit) {
+    val picker = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenDocumentTree(),
+    ) { uri ->
+        if (uri != null) {
+            LocalLyrics.setFolder(uri)
+            LyricsRepo.invalidate()
+        }
+    }
+    val hasFolder = LocalLyrics.folder != null
+    Column(
+        Modifier.fillMaxSize().padding(horizontal = 12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Text("이 곡의 가사를 찾지 못했어요", color = Color.White.copy(alpha = 0.85f), fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+        Spacer(Modifier.height(8.dp))
+        Text(
+            "공개 가사 저장소에 아직 없는 곡이에요.",
+            color = Dim, fontSize = 14.sp, textAlign = TextAlign.Center,
+        )
+        Spacer(Modifier.height(24.dp))
+        PillButton("Spotify에서 가사 보기", filled = true, onClick = onOpenSpotify)
+        Spacer(Modifier.height(10.dp))
+        PillButton(if (hasFolder) "가사 폴더 바꾸기" else "내 가사 파일 폴더 지정", filled = false) { picker.launch(null) }
+        if (hasFolder) {
+            Spacer(Modifier.height(10.dp))
+            PillButton("폴더 다시 확인", filled = false) { LyricsRepo.invalidate() }
+        }
+        Spacer(Modifier.height(14.dp))
+        Text(
+            "폴더에 \"가수 - 제목.lrc\" 파일을 넣어 두면 그 가사를 보여 줘요",
+            color = Dim, fontSize = 12.sp, textAlign = TextAlign.Center,
+        )
+    }
+}
+
+@Composable
+private fun PillButton(text: String, filled: Boolean, onClick: () -> Unit) {
+    Box(
+        Modifier
+            .clip(RoundedCornerShape(50))
+            .background(if (filled) Color.White.copy(alpha = 0.92f) else Color.White.copy(alpha = 0.14f))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 20.dp, vertical = 11.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text,
+            color = if (filled) Color(0xFF1A1A1A) else Color.White,
+            fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
+        )
     }
 }
 
