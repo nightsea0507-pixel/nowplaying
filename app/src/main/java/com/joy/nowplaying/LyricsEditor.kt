@@ -137,11 +137,13 @@ private fun androidx.compose.foundation.layout.ColumnScope.TextStep(
     }
     if (timeTag.containsMatchIn(text)) {
         Spacer(Modifier.height(10.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("전체 싱크", color = EDim, fontSize = 13.sp, modifier = Modifier.weight(1f))
-            SmallPill("0.5초 빠르게") { onText(shiftAll(text, -500)) }
-            Spacer(Modifier.width(8.dp))
-            SmallPill("0.5초 늦게") { onText(shiftAll(text, 500)) }
+        Text("전체 싱크 옮기기 (가사가 늦게 뜨면 −, 빨리 뜨면 +)", color = EDim, fontSize = 13.sp)
+        Spacer(Modifier.height(6.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            SmallPill("−0.5초", Modifier.weight(1f)) { onText(shiftAll(text, -500)) }
+            SmallPill("−0.1초", Modifier.weight(1f)) { onText(shiftAll(text, -100)) }
+            SmallPill("+0.1초", Modifier.weight(1f)) { onText(shiftAll(text, 100)) }
+            SmallPill("+0.5초", Modifier.weight(1f)) { onText(shiftAll(text, 500)) }
         }
     }
     Spacer(Modifier.height(12.dp))
@@ -153,7 +155,8 @@ private fun androidx.compose.foundation.layout.ColumnScope.TextStep(
 
 @Composable
 private fun androidx.compose.foundation.layout.ColumnScope.SyncStep(lines: List<String>, onSave: (String) -> Unit) {
-    val stamps = remember(lines) { mutableStateListOf<Long>() }
+    // 기록된 줄: (시간, 가사). 가사가 빈 줄은 쉼표(간주)
+    val entries = remember(lines) { mutableStateListOf<Pair<Long, String>>() }
     val state by NowPlaying.state.collectAsState()
     var pos by remember { mutableLongStateOf(0L) }
     LaunchedEffect(Unit) {
@@ -162,14 +165,23 @@ private fun androidx.compose.foundation.layout.ColumnScope.SyncStep(lines: List<
             delay(100)
         }
     }
-    val idx = stamps.size
+    val next = entries.count { it.second.isNotEmpty() } // 다음에 찍을 가사 줄 번호
+    val done = next >= lines.size
+    // 화면 목록: 찍은 것 + 아직 안 찍은 가사 줄
+    val rows: List<Pair<Long?, String>> = entries.map { it.first to it.second } + lines.drop(next).map { null to it }
+    val activeRow = entries.size
     val listState = rememberLazyListState()
-    LaunchedEffect(idx) { listState.animateScrollToItem((idx - 2).coerceAtLeast(0)) }
+    LaunchedEffect(activeRow) { listState.animateScrollToItem((activeRow - 2).coerceAtLeast(0)) }
+
+    fun stamp(text: String) {
+        // 손이 늦게 반응하는 만큼 살짝 앞당겨 기록
+        entries.add((NowPlaying.currentPosition() - 150).coerceAtLeast(0) to text)
+    }
 
     Text("싱크 맞추기", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
     Spacer(Modifier.height(4.dp))
     Text(
-        "노래를 틀고, 각 줄을 부르기 시작할 때 아래 큰 버튼을 누르세요. 놓쳤으면 '한 줄 취소'를 누르면 조금 앞으로 돌아가요.",
+        "노래를 틀고 각 줄이 시작될 때 '지금!'을 누르세요. 노래가 쉬는 구간에서는 '쉼표'를 누르면 앞 줄 하이라이트가 꺼져요. 놓쳤으면 '한 줄 취소'.",
         color = EDim, fontSize = 13.sp, lineHeight = 18.sp,
     )
     Spacer(Modifier.height(10.dp))
@@ -178,19 +190,20 @@ private fun androidx.compose.foundation.layout.ColumnScope.SyncStep(lines: List<
         modifier = Modifier.weight(1f).fillMaxWidth(),
         contentPadding = PaddingValues(vertical = 8.dp),
     ) {
-        itemsIndexed(lines) { i, line ->
-            val active = i == idx
+        itemsIndexed(rows) { i, (time, line) ->
+            val active = i == activeRow
             Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.Top) {
                 Text(
-                    if (i < stamps.size) fmt(stamps[i]) else "--:--.--",
-                    color = if (i < stamps.size) EDim else Color.White.copy(alpha = 0.25f),
+                    time?.let { fmt(it) } ?: "--:--.--",
+                    color = if (time != null) EDim else Color.White.copy(alpha = 0.25f),
                     fontSize = 13.sp, modifier = Modifier.width(72.dp).padding(top = 4.dp),
                 )
                 Text(
-                    line,
+                    line.ifEmpty { "•••  (쉼표)" },
                     color = when {
                         active -> Color.White
-                        i < idx -> Color.White.copy(alpha = 0.45f)
+                        line.isEmpty() -> Color.White.copy(alpha = 0.35f)
+                        i < activeRow -> Color.White.copy(alpha = 0.45f)
                         else -> Color.White.copy(alpha = 0.3f)
                     },
                     fontSize = if (active) 22.sp else 17.sp,
@@ -204,42 +217,48 @@ private fun androidx.compose.foundation.layout.ColumnScope.SyncStep(lines: List<
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(fmt(pos), color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
         SmallPill("처음부터") {
-            stamps.clear()
+            entries.clear()
             NowPlaying.seekTo(0)
             if (!state.isPlaying) NowPlaying.playPause()
         }
         SmallPill(if (state.isPlaying) "일시정지" else "재생") { NowPlaying.playPause() }
         SmallPill("한 줄 취소") {
-            if (stamps.isNotEmpty()) {
-                val removed = stamps.removeAt(stamps.lastIndex)
-                NowPlaying.seekTo((removed - 3000).coerceAtLeast(0))
+            if (entries.isNotEmpty()) {
+                val removed = entries.removeAt(entries.lastIndex)
+                NowPlaying.seekTo((removed.first - 3000).coerceAtLeast(0))
             }
         }
     }
     Spacer(Modifier.height(12.dp))
-    if (idx < lines.size) {
+    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        val lastIsBreak = entries.lastOrNull()?.second?.isEmpty() == true
         BigPill(
-            "지금! (${idx + 1}/${lines.size})",
-            filled = true, enabled = true, tall = true, modifier = Modifier.fillMaxWidth(),
-        ) {
-            // 손이 늦게 반응하는 만큼 살짝 앞당겨 기록
-            stamps.add((NowPlaying.currentPosition() - 150).coerceAtLeast(0))
-        }
-    } else {
-        BigPill("싱크 가사 저장", filled = true, enabled = true, tall = true, modifier = Modifier.fillMaxWidth()) {
-            onSave(lines.indices.joinToString("\n") { "[${fmt(stamps[it])}]${lines[it]}" })
+            "쉼표",
+            filled = false, enabled = entries.isNotEmpty() && !lastIsBreak, tall = true,
+            modifier = Modifier.weight(1f),
+        ) { stamp("") }
+        if (!done) {
+            BigPill(
+                "지금! (${next + 1}/${lines.size})",
+                filled = true, enabled = true, tall = true, modifier = Modifier.weight(2f),
+            ) { stamp(lines[next]) }
+        } else {
+            BigPill("저장", filled = true, enabled = true, tall = true, modifier = Modifier.weight(2f)) {
+                onSave(entries.joinToString("\n") { "[${fmt(it.first)}]${it.second}" })
+            }
         }
     }
 }
 
 @Composable
-private fun SmallPill(text: String, onClick: () -> Unit) {
+private fun SmallPill(text: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
     Box(
-        Modifier
+        modifier
             .clip(RoundedCornerShape(50))
             .background(Color.White.copy(alpha = 0.14f))
             .clickable(onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 8.dp),
+        contentAlignment = Alignment.Center,
     ) {
         Text(text, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
     }
