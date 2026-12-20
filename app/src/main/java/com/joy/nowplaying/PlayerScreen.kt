@@ -117,6 +117,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.palette.graphics.Palette
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -204,6 +205,15 @@ private fun PlayerRoot(onOpenSpotify: (String?) -> Unit, onOpenOutput: () -> Uni
         }
     }
 
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    fun toast(msg: String) = android.widget.Toast.makeText(ctx, msg, android.widget.Toast.LENGTH_SHORT).show()
+    val exportPicker = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenDocumentTree(),
+    ) { uri -> if (uri != null) scope.launch { toast(LyricsBackup.export(ctx, uri)) } }
+    val importPicker = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenDocumentTree(),
+    ) { uri -> if (uri != null) scope.launch { toast(LyricsBackup.import(ctx, uri)) } }
     val hasUserLyrics = remember(t?.title, t?.artist, lyricsVersion, lyrics) { t != null && UserLyrics.exists(t) }
     val menuItems: List<Pair<String, () -> Unit>> = if (t == null) emptyList() else buildList {
         add((if (hasUserLyrics) "내 가사 수정" else "가사 직접 입력") to { editor = EditorStart.Text })
@@ -212,6 +222,8 @@ private fun PlayerRoot(onOpenSpotify: (String?) -> Unit, onOpenOutput: () -> Uni
         }
         if (hasUserLyrics) add("내가 넣은 가사 지우기" to { UserLyrics.delete(t); LyricsRepo.invalidate() })
         add("가사 다시 찾기" to { LyricsRepo.invalidate() })
+        add("내 가사 백업 내보내기" to { exportPicker.launch(null) })
+        add("가사 백업 불러오기" to { importPicker.launch(null) })
         add("Spotify에서 열기" to { onOpenSpotify(t.packageName) })
     }
 

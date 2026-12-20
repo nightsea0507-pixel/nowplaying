@@ -15,9 +15,11 @@ object UserLyrics {
         dir = File(context.filesDir, "user_lyrics").apply { mkdirs() }
     }
 
-    private fun fileFor(track: TrackInfo): File? {
+    private fun fileFor(track: TrackInfo): File? = fileFor(track.artist, track.title)
+
+    private fun fileFor(artist: String, title: String): File? {
         val d = dir ?: return null
-        val key = LocalLyrics.normalize(track.artist) + "|" + LocalLyrics.normalize(track.title)
+        val key = LocalLyrics.normalize(artist) + "|" + LocalLyrics.normalize(title)
         val hash = MessageDigest.getInstance("SHA-1").digest(key.toByteArray())
             .joinToString("") { "%02x".format(it) }
         return File(d, "$hash.lrc")
@@ -41,5 +43,41 @@ object UserLyrics {
 
     fun delete(track: TrackInfo) {
         fileFor(track)?.delete()
+    }
+
+    private val tiTag = Regex("""(?m)^\[ti:(.*)]\s*$""")
+    private val arTag = Regex("""(?m)^\[ar:(.*)]\s*$""")
+
+    /** 내보내기용: (가수, 제목, 파일 내용) */
+    fun all(): List<Triple<String, String, String>> =
+        dir?.listFiles { f -> f.name.endsWith(".lrc") }.orEmpty().mapNotNull { f ->
+            val text = f.readText()
+            val title = tiTag.find(text)?.groupValues?.get(1)?.trim() ?: return@mapNotNull null
+            val artist = arTag.find(text)?.groupValues?.get(1)?.trim() ?: ""
+            Triple(artist, title, text)
+        }.sortedWith(compareBy({ it.first }, { it.second }))
+
+    /**
+     * 불러오기: 파일 안의 [ti:] [ar:] 표시로 곡을 정하고, 없으면 파일 이름 "가수 - 제목"을 쓴다.
+     * 성공하면 true.
+     */
+    fun importFile(fileName: String, text: String): Boolean {
+        var title = tiTag.find(text)?.groupValues?.get(1)?.trim()
+        var artist = arTag.find(text)?.groupValues?.get(1)?.trim()
+        if (title.isNullOrBlank()) {
+            val base = fileName.substringBeforeLast('.')
+            if (base.contains(" - ")) {
+                artist = base.substringBefore(" - ").trim()
+                title = base.substringAfter(" - ").trim()
+            } else {
+                title = base.trim()
+            }
+        }
+        if (title.isNullOrBlank() || text.isBlank()) return false
+        val a = artist ?: ""
+        val f = fileFor(a, title) ?: return false
+        val body = text.lines().filterNot { tiTag.matches(it) || arTag.matches(it) }.joinToString("\n").trim()
+        f.writeText("[ti:$title]\n[ar:$a]\n$body")
+        return true
     }
 }
