@@ -107,9 +107,11 @@ object NowPlaying {
             _track.value = null
             return
         }
-        val art = m.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
+        val rawArt = m.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
             ?: m.getBitmap(MediaMetadata.METADATA_KEY_ART)
             ?: m.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON)
+        // Spotify는 커버 없는 로컬 파일에 회색 CD 모양 기본 그림을 보낸다 → 커버 없음으로 처리
+        val art = rawArt?.takeUnless { isPlaceholderArt(it) }
         val title = m.getString(MediaMetadata.METADATA_KEY_TITLE)
             ?: m.getString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE) ?: ""
         val artist = m.getString(MediaMetadata.METADATA_KEY_ARTIST)
@@ -117,7 +119,7 @@ object NowPlaying {
         val album = m.getString(MediaMetadata.METADATA_KEY_ALBUM) ?: ""
         val old = _track.value
         // 같은 곡이면 앨범아트가 잠깐 빠져도 기존 이미지를 유지
-        val keptArt = art ?: if (old != null && old.title == title && old.artist == artist) old.art else null
+        val keptArt = art ?: if (rawArt == null && old != null && old.title == title && old.artist == artist) old.art else null
         _track.value = TrackInfo(
             title = title,
             artist = artist,
@@ -140,6 +142,37 @@ object NowPlaying {
                 speed = if (playing) s.playbackSpeed else 0f,
             )
         }
+    }
+
+    private var lastChecked: Bitmap? = null
+    private var lastCheckedResult = false
+
+    /** 채도가 거의 없고 밝기 단계가 몇 개뿐인 단색 그림이면 기본 그림으로 본다 */
+    private fun isPlaceholderArt(src: Bitmap): Boolean {
+        if (src === lastChecked) return lastCheckedResult
+        val result = try {
+            val soft = if (src.config == Bitmap.Config.HARDWARE) src.copy(Bitmap.Config.ARGB_8888, false) else src
+            val n = 32
+            val small = Bitmap.createScaledBitmap(soft, n, n, true)
+            val px = IntArray(n * n)
+            small.getPixels(px, 0, n, 0, 0, n, n)
+            val hsv = FloatArray(3)
+            val buckets = IntArray(32)
+            var satSum = 0f
+            for (c in px) {
+                android.graphics.Color.colorToHSV(c, hsv)
+                satSum += hsv[1]
+                buckets[(hsv[2] * 31f).toInt().coerceIn(0, 31)]++
+            }
+            val avgSat = satSum / px.size
+            val top3 = buckets.sortedDescending().take(3).sum()
+            avgSat < 0.08f && top3 >= px.size * 0.85f
+        } catch (e: Exception) {
+            false
+        }
+        lastChecked = src
+        lastCheckedResult = result
+        return result
     }
 
     /** 마지막 상태 업데이트 이후 흐른 시간을 더한 현재 재생 위치 */

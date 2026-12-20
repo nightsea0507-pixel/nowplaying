@@ -27,8 +27,16 @@ object LyricsRepo {
     suspend fun fetch(track: TrackInfo): LyricsResult = withContext(Dispatchers.IO) {
         val key = "${track.artist}|${track.title}"
         cache[key]?.let { return@withContext it }
+        // 로컬 파일은 가수 칸이 비고 제목에 "가수 - 제목"이 들어 있는 경우가 많다
+        var title = track.title
+        var artist = track.artist
+        if (artist.isBlank() && title.contains(" - ")) {
+            artist = title.substringBefore(" - ").trim()
+            title = title.substringAfter(" - ").trim()
+        }
         val result = try {
-            exact(track) ?: search(track.title, track.artist) ?: search(clean(track.title), track.artist)
+            exact(track) ?: search(track.title, track.artist) ?: search(clean(title), artist)
+                ?: query("${clean(title)} $artist".trim())
                 ?: LyricsResult.NotFound
         } catch (e: Exception) {
             return@withContext LyricsResult.Offline
@@ -56,6 +64,17 @@ object LyricsRepo {
             if (plain == null) plain = r
         }
         return plain
+    }
+
+    private fun query(q: String): LyricsResult? {
+        if (q.isBlank()) return null
+        val body = httpGet("$BASE/search?q=${enc(q)}") ?: return null
+        val arr = JSONArray(body)
+        for (i in 0 until arr.length()) {
+            val r = toResult(arr.getJSONObject(i))
+            if (r is LyricsResult.Synced) return r
+        }
+        return null
     }
 
     private fun toResult(o: JSONObject): LyricsResult? {
@@ -89,8 +108,14 @@ object LyricsRepo {
     }
 
     /** "Song - Remastered 2011", "Song (feat. X)" 같은 꼬리표 제거 */
-    private fun clean(title: String): String =
-        title.substringBefore(" - ").substringBefore(" (feat").substringBefore(" (with").trim()
+    private fun clean(title: String): String = title
+        .substringBefore("|")
+        .replace(Regex("""\[[^\]]*]"""), " ")
+        .replace(Regex("""\([^)]*\)"""), " ")
+        .replace(Regex("(?i)\\b(official|lyrics?|m/?v|audio|video|remaster(ed)?)\\b"), " ")
+        .substringBefore(" - ")
+        .replace(Regex("\\s+"), " ")
+        .trim()
 
     private fun str(o: JSONObject, k: String): String? = if (o.isNull(k)) null else o.optString(k)
 
